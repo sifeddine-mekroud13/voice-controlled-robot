@@ -6,6 +6,7 @@ validate_command() allows it; the validator never trusts the model.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 from typing import Literal
 
@@ -56,8 +57,70 @@ def _finite(x) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
-def validate_command(command: Command | None) -> Decision:
-    """Deterministic gate between interpretation and motion."""
+# ---- transcript grounding (extension) --------------------------------------
+# A schema check proves the format, not the meaning. These deterministic checks compare the
+# candidate command with the words actually transcribed, to catch the language model
+# inventing a quantity, flipping a sign or silently changing a spoken number.
+_NUMBER_WORDS = (r"zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|"
+                 r"fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|"
+                 r"eighty|ninety|hundred|half|quarter|a metre|a meter|"
+                 r"un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze|vingt|trente|"
+                 r"quarante|cinquante|soixante|cent|demi|quart")
+_QUANTITY = re.compile(rf"\d|\b({_NUMBER_WORDS})\b")
+_DIST_UNIT = re.compile(r"\d\s*(mm|cm|m)\b|\b(millim\w*|centim\w*|met(er|re)s?|m[eè]tres?|mm|cm)\b")
+_ANGLE_UNIT = re.compile(r"°|\b(deg\w*|degr[eé]s?)\b|\b(quarter|half)( a)? turn\b|demi[- ]tour|quart de tour")
+_RIGHT, _LEFT = re.compile(r"\b(right|droite)\b"), re.compile(r"\b(left|gauche)\b")
+_BACK = re.compile(r"\b(back|backward|backwards|reverse|recule|reculer|arri[eè]re)\b")
+_FWD = re.compile(r"\b(forward|forwards|ahead|advance|avance|avancer|avant)\b")
+_DIGITS = re.compile(r"(\d+(?:[.,]\d+)?)\s*(mm|millim\w*|cm|centim\w*|m\b|met\w*|mèt\w*|deg\w*|°)?")
+
+
+def check_grounding(transcript: str, command: Command) -> str | None:
+    """Return a reason if the command is not supported by the transcript, else None."""
+    if command.action not in ("move", "turn"):
+        return None
+    t = transcript.lower()
+    if not _QUANTITY.search(t):
+        return "no quantity was spoken; the model must not invent one"
+    if command.action == "move" and not _DIST_UNIT.search(t):
+        return "no distance unit was spoken (m / cm); the model must not assume one"
+    if command.action == "turn" and not _ANGLE_UNIT.search(t):
+        return "no angle unit was spoken (degrees / turn); the model must not assume one"
+    if command.action == "turn":
+        if _RIGHT.search(t) and not _LEFT.search(t) and command.angle_deg > 0:
+            return "transcript says right but the angle is positive (left)"
+        if _LEFT.search(t) and not _RIGHT.search(t) and command.angle_deg < 0:
+            return "transcript says left but the angle is negative (right)"
+        value = abs(command.angle_deg)
+    else:
+        if _BACK.search(t) and not _FWD.search(t) and command.distance_m > 0:
+            return "transcript says backward but the distance is positive"
+        if _FWD.search(t) and not _BACK.search(t) and command.distance_m < 0:
+            return "transcript says forward but the distance is negative"
+        value = abs(command.distance_m)
+    spoken = []
+    for num, unit in _DIGITS.findall(t):
+        v = float(num.replace(",", "."))
+        u = unit or ""
+        spoken.append(v / 1000 if u.startswith("mm") or u.startswith("millim") else
+                      v / 100 if u.startswith(("cm", "centim")) else v)
+    if spoken and not any(abs(v - value) < 1e-6 for v in spoken):
+        return f"spoken number(s) {spoken} do not match the command value {value:g}"
+    return None
+
+
+def validate_command(command: Command | None, transcript: str | None = None) -> Decision:
+    """Deterministic gate between interpretation and motion.
+    With a transcript, the grounding check is applied as well (extension)."""
+    d = _validate(command)
+    if d.allowed and transcript is not None:
+        why = check_grounding(transcript, command)
+        if why:
+            return Decision(False, f"grounding: {why}", command)
+    return d
+
+
+def _validate(command: Command | None) -> Decision:
     if command is None:
         return Decision(False, "no command", None)
     if not isinstance(command, Command):

@@ -79,7 +79,7 @@ def cmd_parse(a):
         cmd = parse_command(a.text, parser=a.parser)
     except ParseError as e:
         pj({"error": str(e), "motion": "none"}); sys.exit(2)
-    dec = validate_command(cmd)
+    dec = validate_command(cmd, None if a.no_grounding else a.text)
     pj({"command": cmd.model_dump(), "validation": {"allowed": dec.allowed, "reason": dec.reason},
         "semantic_latency_s": round(time.perf_counter() - t0, 3)})
 
@@ -122,7 +122,8 @@ def cmd_run(a):
         log_run(rec)
         pj({"error": str(e), "motion": "none"})
         sys.exit(2)
-    dec = validate_command(cmd)
+    dec = validate_command(cmd, None if a.no_grounding else text)
+    rec["grounding"] = not a.no_grounding
     rec["command"], rec["validation"] = cmd.model_dump(), {"allowed": dec.allowed, "reason": dec.reason}
     pj({"command": cmd.model_dump(), "validation": {"allowed": dec.allowed, "reason": dec.reason},
         "expected_sim_duration_s": dec.expected_sim_duration_s})
@@ -177,7 +178,7 @@ def cmd_evaluate(a):
     if a.parser == "llm" and not a.yes:
         confirm = lambda c: input(f"API call for case {c['id']} ({c['text']!r})? [y/N] ").strip().lower() == "y"
     out = a.output or str(ROOT / "logs" / ("semantic_results.csv" if a.parser == "rules" else "llm_results.csv"))
-    summary = evaluate(a.parser, cases, out, confirm=confirm)
+    summary = evaluate(a.parser, cases, out, confirm=confirm, grounding=not a.no_grounding)
     if a.parser == "llm":
         summary["model"] = llm_settings()["model"]
     summary["date"] = datetime.now().isoformat(timespec="seconds")
@@ -194,13 +195,15 @@ def main(argv=None):
     t = sub.add_parser("transcribe"); t.add_argument("audio"); t.add_argument("--output")
     t.add_argument("--timing", action="store_true"); t.add_argument("--language"); t.set_defaults(f=cmd_transcribe)
     q = sub.add_parser("parse"); q.add_argument("--text", required=True)
-    q.add_argument("--parser", default="llm", choices=["llm", "rules"]); q.set_defaults(f=cmd_parse)
+    q.add_argument("--parser", default="llm", choices=["llm", "rules"])
+    q.add_argument("--no-grounding", action="store_true"); q.set_defaults(f=cmd_parse)
     u = sub.add_parser("run"); src = u.add_mutually_exclusive_group(required=True)
     src.add_argument("--text"); src.add_argument("--audio"); src.add_argument("--mic", action="store_true")
     u.add_argument("--parser", default="llm", choices=["llm", "rules"])
     u.add_argument("--backend", default="mock", choices=["mock", "sim"])
     u.add_argument("--seconds", type=float, default=4.0); u.add_argument("--device")
     u.add_argument("--yes", action="store_true", help="skip the review prompt (not recommended)")
+    u.add_argument("--no-grounding", action="store_true", help="disable the transcript grounding check")
     u.set_defaults(f=cmd_run)
     sub.add_parser("build-scene").set_defaults(f=cmd_build_scene)
     sub.add_parser("status").set_defaults(f=cmd_status)
@@ -208,7 +211,8 @@ def main(argv=None):
     w = sub.add_parser("watchdog-test"); w.add_argument("--yes", action="store_true"); w.set_defaults(f=cmd_watchdog)
     e = sub.add_parser("evaluate"); e.add_argument("--parser", default="rules", choices=["llm", "rules"])
     e.add_argument("--cases", default=str(ROOT / "data" / "semantic_cases.json")); e.add_argument("--output")
-    e.add_argument("--yes", action="store_true"); e.set_defaults(f=cmd_evaluate)
+    e.add_argument("--yes", action="store_true"); e.add_argument("--no-grounding", action="store_true")
+    e.set_defaults(f=cmd_evaluate)
     a = p.parse_args(argv)
     a.f(a)
 

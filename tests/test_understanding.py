@@ -53,6 +53,17 @@ class TestRules(unittest.TestCase):
 
 
 class TestLLMParser(unittest.TestCase):
+    """Prompt v2: the model writes the Command directly."""
+
+    def setUp(self):
+        import os
+        self.old = os.environ.get("LLM_PROMPT"); os.environ["LLM_PROMPT"] = "v2"
+
+    def tearDown(self):
+        import os
+        if self.old is None: os.environ.pop("LLM_PROMPT", None)
+        else: os.environ["LLM_PROMPT"] = self.old
+
     def test_valid_json(self):
         c = parse_command("advance fifty centimetres", "llm", client=FakeClient(js(distance_m=0.5)))
         self.assertEqual((c.action, c.distance_m), ("move", 0.5))
@@ -127,3 +138,42 @@ class TestLLMParser(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestSlots(unittest.TestCase):
+    def setUp(self):
+        import os
+        self.old = os.environ.get("LLM_PROMPT"); os.environ["LLM_PROMPT"] = "v3"
+
+    def tearDown(self):
+        import os
+        if self.old is None: os.environ.pop("LLM_PROMPT", None)
+        else: os.environ["LLM_PROMPT"] = self.old
+
+    def s(self, **kw):
+        return json.dumps({"reason": "r", "action": "move", "direction": None, "magnitude": None, "unit": None, **kw})
+
+    def test_right_turn_sign_from_word(self):
+        c = parse_command("x", "llm", client=FakeClient(self.s(action="turn", direction="right", magnitude=90, unit="deg")))
+        self.assertEqual(c.angle_deg, -90.0)
+
+    def test_units_and_backward(self):
+        c = parse_command("x", "llm", client=FakeClient(self.s(direction="backward", magnitude=20, unit="cm")))
+        self.assertAlmostEqual(c.distance_m, -0.2)
+
+    def test_quarter_turn(self):
+        c = parse_command("x", "llm", client=FakeClient(self.s(action="turn", direction="left", magnitude=0.25, unit="turn")))
+        self.assertEqual(c.angle_deg, 90.0)
+
+    def test_missing_slot_clarifies(self):
+        c = parse_command("x", "llm", client=FakeClient(self.s(direction="forward")))
+        self.assertEqual(c.action, "clarify")
+
+    def test_large_value_kept(self):
+        c = parse_command("x", "llm", client=FakeClient(self.s(direction="forward", magnitude=2, unit="m")))
+        self.assertEqual(c.distance_m, 2.0)
+        self.assertFalse(validate_command(c).allowed)
+
+    def test_bad_slots_parse_error(self):
+        with self.assertRaises(ParseError):
+            parse_command("x", "llm", client=FakeClient(json.dumps({"action": "move", "speed": 3})))

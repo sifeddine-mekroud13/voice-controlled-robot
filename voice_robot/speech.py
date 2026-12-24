@@ -137,7 +137,7 @@ def transcribe(path: str | Path, language: str | None = None) -> tuple[str, floa
         if _local_model is None:
             _local_model = WhisperModel(_resolve_model(s["model"]), device="cpu", compute_type="int8")
         t0 = time.perf_counter()
-        segs, _ = _local_model.transcribe(str(path), language=language, beam_size=5,
+        segs, _ = _local_model.transcribe(str(path), language=language or os.getenv("ASR_LANGUAGE") or None, beam_size=5,
                                           condition_on_previous_text=False, vad_filter=True)
         text = " ".join(seg.text.strip() for seg in segs).strip()
         return text, time.perf_counter() - t0
