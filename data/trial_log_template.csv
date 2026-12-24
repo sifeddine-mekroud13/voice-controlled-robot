@@ -1,0 +1,1 @@
+trial_id,date,speaker_or_condition,input_type,reference_text,transcript,wer,candidate_action,candidate_distance_m,candidate_angle_deg,validation,outcome_category,start_x,start_y,start_yaw_deg,target_x,target_y,target_yaw_deg,end_x,end_y,end_yaw_deg,position_error_m,heading_error_deg,asr_latency_s,semantic_latency_s,execution_wall_s,correct,notes

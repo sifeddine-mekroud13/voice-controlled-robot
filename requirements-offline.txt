@@ -1,0 +1,5 @@
+# Minimal set: rules parser, validator, mock backend, unit tests (no ASR, no LLM, no simulator)
+pydantic==2.14.4
+openai==3.76.1
+python-dotenv
+numpy

@@ -1,0 +1,7 @@
+pydantic==2.14.4
+openai==3.76.1
+python-dotenv
+numpy
+faster-whisper==1.2.1
+coppeliasim-zmqremoteapi-client
+sounddevice   # optional: needs PortAudio (libportaudio2); otherwise ALSA arecord is used
