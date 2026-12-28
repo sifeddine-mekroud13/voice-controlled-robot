@@ -8,6 +8,10 @@ microphone ─► WAV ─► speech recognition ─► transcript ─► LLM ─
                       local CPU)                        local, OpenAI-compatible)   bounds, grounding)                  (ZeroMQ)     (motion, watchdog, pose feedback)
 ```
 
+[![Demo: spoken commands moving the robot](demo/demo.gif)](demo/voice_robot_demo.mp4)
+
+Click the animation for the full video (2 min 14 s, with sound).
+
 This project implements the course guide *Voice Controlled Robots in CoppeliaSim* (Robotic Systems Architecture). The module and file names follow the guide.
 
 ## Design choices
@@ -95,3 +99,8 @@ Reproduce: `python tools/run_trials.py` (simulation playing), `python -m voice_r
 - Out-of-range quantities are rejected, never shortened.
 - The controller enforces the bounds itself as well, so a buggy client cannot exceed them.
 - `stop` and the watchdog do not depend on the LLM or on the network. This is still a simulator, not a physical emergency stop.
+
+## License
+
+MIT, see [LICENSE](LICENSE). CoppeliaSim and the speech and language models are installed separately and keep
+their own licenses.
